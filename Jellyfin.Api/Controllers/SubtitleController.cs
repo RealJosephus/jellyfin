@@ -577,4 +577,59 @@ public class SubtitleController : BaseJellyfinApiController
         // returning HTTP 204 will break the SubtitlesOctopus
         return Ok();
     }
+
+    /// <summary>
+    /// Gets an audio stream.
+    /// </summary>
+    /// <param name="routeItemId">The (route) item id.</param>
+    /// <param name="routeMediaSourceId">The (route) media source id.</param>
+    /// <param name="routeIndex">The (route) audio stream index.</param>
+    /// <param name="routeFormat">The (route) format of the audio stream.</param>
+    /// <response code="200">File returned.</response>
+    /// <response code="404">Item, media source, or audio stream not found.</response>
+    /// <returns>A <see cref="PhysicalFileResult"/> with the audio file.</returns>
+    [HttpGet("Videos/{routeItemId}/{routeMediaSourceId}/Audios/{routeIndex}/Stream.{routeFormat}")]
+    [Authorize]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesFile("audio/*")]
+    public ActionResult GetAudioStream(
+        [FromRoute, Required] Guid routeItemId,
+        [FromRoute, Required] string routeMediaSourceId,
+        [FromRoute, Required] int routeIndex,
+        [FromRoute, Required] string routeFormat)
+    {
+        var item = _libraryManager.GetItemById<BaseItem>(routeItemId);
+        if (item is null)
+        {
+            return NotFound("Item not found.");
+        }
+
+        var idString = routeItemId.ToString("N", CultureInfo.InvariantCulture);
+        var mediaSource = _mediaSourceManager.GetStaticMediaSources(item, false)
+            .FirstOrDefault(i => string.Equals(i.Id, routeMediaSourceId ?? idString, StringComparison.Ordinal));
+
+        if (mediaSource is null)
+        {
+            return NotFound("Media source not found.");
+        }
+
+        var audioStream = mediaSource.MediaStreams
+            .FirstOrDefault(i => i.Type == MediaStreamType.Audio && i.Index == routeIndex);
+
+        if (audioStream is null)
+        {
+            return NotFound("Audio stream not found.");
+        }
+
+        if (string.IsNullOrEmpty(audioStream.Path) || !_fileSystem.FileExists(audioStream.Path))
+        {
+            return NotFound("Audio stream file not found on disk.");
+        }
+
+        return new PhysicalFileResult(audioStream.Path, MimeTypes.GetMimeType(audioStream.Path))
+        {
+            EnableRangeProcessing = true
+        };
+    }
 }
